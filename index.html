@@ -102,6 +102,9 @@ ul.log li{margin:3px 0}
   <ul class="log" id="logList"><li>まだ解読していません。最初の一通をどうぞ。</li></ul>
   <h2 style="margin-top:18px">型の開き方</h2>
   <p class="hint" id="unlockLine"></p>
+  <h2 style="margin-top:18px">解読帖</h2>
+  <p class="hint" id="collectLine"></p>
+  <ul class="log" id="collectList"></ul>
 </aside>
 </div>
 </div>
@@ -153,7 +156,7 @@ if(typeof document!=="undefined"){
 const KEY="ango-dojo-v1";
 const $=id=>document.getElementById(id);
 const todayKey=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
-function fresh(){return{clears:{caesar:0,morse:0,vigenere:0},best:{},dailyDays:[],log:[]};}
+function fresh(){return{clears:{caesar:0,morse:0,vigenere:0},best:{},dailyDays:[],log:[],collected:[]};}
 function load(){
   try{const raw=localStorage.getItem(KEY);if(!raw)return fresh();const d=JSON.parse(raw);
     if(!d||typeof d!=="object"||!d.clears||typeof d.clears!=="object"||!Array.isArray(d.dailyDays)||!Array.isArray(d.log))return fresh();
@@ -161,8 +164,10 @@ function load(){
     for(const m of["caesar","morse","vigenere"])f.clears[m]=Number.isFinite(d.clears[m])?Math.max(0,d.clears[m]|0):0;
     if(d.best&&typeof d.best==="object")for(const m of["caesar","morse","vigenere","daily"])
       if(Number.isFinite(d.best[m])&&d.best[m]>0)f.best[m]=d.best[m];
-    f.dailyDays=d.dailyDays.filter(x=>typeof x==="string").slice(-400);
-    f.log=d.log.filter(x=>x&&typeof x.text==="string").slice(0,12);
+    f.dailyDays=[...new Set(d.dailyDays.filter(x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)))].slice(-400);
+    f.log=d.log.filter(x=>x&&typeof x.text==="string").map(x=>({text:x.text.slice(0,120)})).slice(0,12);
+    const plains=new Set(PHRASES.map(x=>x[0]));
+    f.collected=Array.isArray(d.collected)?[...new Set(d.collected.filter(x=>plains.has(x)))]:[];
     return f;
   }catch{return fresh();}
 }
@@ -183,6 +188,11 @@ function renderStats(){
   $("bestLine").textContent=parts.length?"自己ベスト: "+parts.join("／"):"自己ベストはまだありません。";
   $("logList").innerHTML=state.log.length?state.log.map(l=>"<li>"+escapeHtml(l.text)+"</li>").join("")
     :"<li>まだ解読していません。最初の一通をどうぞ。</li>";
+  const meanings=Object.fromEntries(PHRASES);
+  $("collectLine").textContent="名言 "+state.collected.length+" / "+PHRASES.length+" 通を収めました。シーザー・ヴィジュネル・今日の暗号で解くと増えます。";
+  $("collectList").innerHTML=state.collected.length
+    ?state.collected.map(x=>"<li>"+escapeHtml(x)+"（"+escapeHtml(meanings[x]||"")+"）</li>").join("")
+    :"<li>まだ白紙です。最初の一通を解いて収めましょう。</li>";
   $("unlockLine").textContent="二の型モールスはシーザーを3回、三の型ヴィジュネルはモールスを3回解くと開きます。"
     +"いま: シーザー"+state.clears.caesar+"回・モールス"+state.clears.morse+"回・ヴィジュネル"+state.clears.vigenere+"回。";
   for(const m of["caesar","morse","vigenere","daily"]){
@@ -191,22 +201,29 @@ function renderStats(){
   }
 }
 function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-function record(mode,seconds,label){
+function record(mode,seconds,label,opts={}){
+  let isNew=false;
+  if(opts.collect&&!state.collected.includes(opts.collect)){state.collected.push(opts.collect);isNew=true;}
+  if(opts.practice){save();renderStats();return isNew;}
   if(mode!=="daily")state.clears[mode]++;
-  if(!state.best[mode]||seconds<state.best[mode])state.best[mode]=seconds;
-  state.log.unshift({text:todayKey()+" "+label+"（"+seconds+"秒）"});
-  state.log=state.log.slice(0,12);save();renderStats();
+  if(!opts.hintUsed&&(!state.best[mode]||seconds<state.best[mode]))state.best[mode]=seconds;
+  state.log.unshift({text:todayKey()+" "+label+"（"+seconds+"秒"+(opts.hintUsed?"・手がかり使用":"")+"）"});
+  state.log=state.log.slice(0,12);save();renderStats();return isNew;
 }
-let mode="caesar",puzzle=null,startedAt=0,attempts=0,audioCtx=null,playTimers=[];
+function touch(){if(puzzle&&!puzzle.startedAt)puzzle.startedAt=Date.now();}
+function elapsedSec(){return puzzle&&puzzle.startedAt?Math.max(1,Math.round((Date.now()-puzzle.startedAt)/1000)):1;}
+let lastPick="";
+function pick(arr,key){let v;do{v=arr[Math.floor(Math.random()*arr.length)];}while(arr.length>1&&key(v)===lastPick);lastPick=key(v);return v;}
+let mode="caesar",puzzle=null,attempts=0,audioCtx=null,playTimers=[];
 function newPuzzle(m){
-  mode=m;attempts=0;startedAt=Date.now();
+  mode=m;attempts=0;
   playTimers.forEach(clearTimeout);playTimers=[];
   for(const x of["caesar","morse","vigenere","daily"])$("tab-"+x).setAttribute("aria-pressed",String(x===m));
   if(m==="caesar"||m==="daily"){
     if(m==="daily"){const d=dailyPuzzle(new Date());puzzle={...d,daily:true};}
-    else{const p=PHRASES[Math.floor(Math.random()*PHRASES.length)];
+    else{const p=pick(PHRASES,x=>x[0]);
       puzzle={plain:p[0],meaning:p[1],shift:1+Math.floor(Math.random()*25)};}
-    puzzle.cipher=caesar(puzzle.plain,puzzle.shift);
+    puzzle.cipher=caesar(puzzle.plain,puzzle.shift);puzzle.startedAt=0;puzzle.hintUsed=false;
     const doneToday=m==="daily"&&state.dailyDays.includes(todayKey());
     $("stage").innerHTML=
       "<h2>"+(m==="daily"?"今日の暗号（"+todayKey()+"）":"一の型 シーザー暗号")+"</h2>"+
@@ -217,87 +234,104 @@ function newPuzzle(m){
       "<input type='range' id='dial' min='0' max='25' step='1' value='0' aria-label='戻す数'>"+
       "<span class='dialnum' id='dialNum'>0</span></div>"+
       "<div class='row'><button class='primary' id='submitBtn'>これで解読できた</button>"+
-      "<button id='nextBtn'>別の一通</button></div>"+
+      (m==="daily"?"":"<button id='nextBtn'>別の一通</button>")+
+      "<button id='hintBtn'>手がかり（意味）</button></div>"+
       "<p class='msg' id='msg' role='status'></p>";
     const dial=$("dial");
     const update=()=>{$("dialNum").textContent=dial.value;
       $("plainView").textContent=caesar(puzzle.cipher,-Number(dial.value));};
-    dial.addEventListener("input",update);update();
-    $("nextBtn").onclick=()=>newPuzzle(m);
+    dial.addEventListener("input",()=>{touch();update();});update();
+    if($("nextBtn"))$("nextBtn").onclick=()=>newPuzzle(m);
+    $("hintBtn").onclick=()=>{puzzle.hintUsed=true;$("hintBtn").disabled=true;
+      $("msg").className="msg";$("msg").textContent="手がかり: この文の意味は「"+puzzle.meaning+"」です（自己ベストには数えません）。";};
     $("submitBtn").onclick=()=>{
       if(Number(dial.value)===puzzle.shift){
-        const sec=Math.max(1,Math.round((Date.now()-startedAt)/1000));
-        $("msg").className="msg ok";
-        $("msg").textContent="解読成功。「"+puzzle.plain+"」（"+puzzle.meaning+"）"+sec+"秒・試行"+(attempts+1)+"回目。";
+        const sec=elapsedSec(),practice=m==="daily"&&doneToday;
         if(m==="daily"&&!state.dailyDays.includes(todayKey()))state.dailyDays.push(todayKey());
-        record(m,sec,(m==="daily"?"今日の暗号":"シーザー")+"「"+puzzle.plain+"」");
+        const isNew=record(m,sec,(m==="daily"?"今日の暗号":"シーザー")+"「"+puzzle.plain+"」",
+          {collect:puzzle.plain,hintUsed:puzzle.hintUsed,practice});
+        $("msg").className="msg ok";
+        $("msg").textContent="解読成功。「"+puzzle.plain+"」（"+puzzle.meaning+"）"+sec+"秒・試行"+(attempts+1)+"回目。"
+          +(isNew?"解読帖に新しい一通を収めました。":"")+(practice?"今日分は記録済みのため練習扱いです。":"");
         $("submitBtn").disabled=true;
       }else{attempts++;$("msg").className="msg ng";
         $("msg").textContent="まだ読めていません。ダイヤルをもう少し回してみてください（試行"+attempts+"回）。";}
     };
   }
   else if(m==="morse"){
-    const word=MORSE_WORDS[Math.floor(Math.random()*MORSE_WORDS.length)];
-    puzzle={word,code:morseEncode(word),plays:0,showCode:false};
+    const word=pick(MORSE_WORDS,x=>x);
+    puzzle={word,code:morseEncode(word),plays:0,showCode:false,hintStep:0,startedAt:0,hintUsed:false};
     $("stage").innerHTML=
       "<h2>二の型 モールス聴き取り</h2>"+
-      "<p class='hint'>信号を聞いて（ランプの点滅でも分かります）、英単語を当ててください。短い音が「・」、長い音が「−」です。</p>"+
+      "<p class='hint'>信号を聞いて（ランプの点滅でも分かります）、英単語を当ててください。短い音が「・」、長い音が「−」。答えは"+word.length+"文字です。</p>"+
       "<div class='tape'><span class='lamp' id='lamp' aria-hidden='true'></span>"+
       "<div class='morsecode' id='codeView'>信号はまだ流れていません</div></div>"+
       "<div class='row'><button class='primary' id='playBtn'>信号を流す</button>"+
-      "<button id='codeBtn'>符号を見る（手がかり）</button></div>"+
+      "<button id='slowBtn'>ゆっくり流す</button>"+
+      "<button id='codeBtn'>手がかり</button></div>"+
       "<div class='row'><label for='answer'>答え</label>"+
       "<input type='text' id='answer' autocomplete='off' placeholder='例 SAKURA'>"+
       "<button class='primary' id='submitBtn'>答える</button><button id='nextBtn'>別の一通</button></div>"+
       "<p class='msg' id='msg' role='status'></p>";
     $("nextBtn").onclick=()=>newPuzzle(m);
-    $("codeBtn").onclick=()=>{puzzle.showCode=true;$("codeView").textContent=puzzle.code;};
-    $("playBtn").onclick=()=>playMorse(puzzle.code);
+    $("codeBtn").onclick=()=>{puzzle.hintUsed=true;puzzle.hintStep++;
+      if(puzzle.hintStep===1){$("msg").className="msg";
+        $("msg").textContent="手がかり: 最初の文字は「"+puzzle.word[0]+"」です。もう一度押すと符号全体が見えます（自己ベストには数えません）。";}
+      else{puzzle.showCode=true;$("codeView").textContent=puzzle.code;$("codeBtn").disabled=true;}};
+    $("playBtn").onclick=()=>{touch();playMorse(puzzle.code,110);};
+    $("slowBtn").onclick=()=>{touch();playMorse(puzzle.code,190);};
+    $("answer").addEventListener("input",touch);
     const submit=()=>{
       const v=$("answer").value.trim().toUpperCase();
       if(!v){$("msg").className="msg ng";$("msg").textContent="答えを入力してください。";return;}
       if(v===puzzle.word){
-        const sec=Math.max(1,Math.round((Date.now()-startedAt)/1000));
+        const sec=elapsedSec();
+        record("morse",sec,"モールス「"+puzzle.word+"」",{hintUsed:puzzle.hintUsed});
         $("msg").className="msg ok";
-        $("msg").textContent="解読成功。「"+puzzle.word+"」"+sec+"秒・再生"+puzzle.plays+"回"+(puzzle.showCode?"・符号の手がかり使用":"")+"。";
-        record("morse",sec,"モールス「"+puzzle.word+"」");$("submitBtn").disabled=true;
+        $("msg").textContent="解読成功。「"+puzzle.word+"」"+sec+"秒・再生"+puzzle.plays+"回"+(puzzle.hintUsed?"・手がかり使用":"")+"。";
+        $("submitBtn").disabled=true;
       }else{attempts++;$("msg").className="msg ng";
-        $("msg").textContent="違います。もう一度信号を聞いてみてください（試行"+attempts+"回）。";}
+        let hit=0;for(let i=0;i<Math.min(v.length,puzzle.word.length);i++)if(v[i]===puzzle.word[i])hit++;
+        $("msg").textContent="違います。位置まで合っている文字は "+hit+" / "+puzzle.word.length+" 文字です。もう一度信号を聞いてみてください（試行"+attempts+"回）。";}
     };
     $("submitBtn").onclick=submit;
     $("answer").addEventListener("keydown",e=>{if(e.key==="Enter")submit();});
   }
   else{
-    const p=PHRASES[Math.floor(Math.random()*PHRASES.length)];
+    const p=pick(PHRASES,x=>x[0]);
     const k=KEYS[Math.floor(Math.random()*KEYS.length)];
-    puzzle={plain:p[0],meaning:p[1],key:k[0],keyHint:k[1]};
+    puzzle={plain:p[0],meaning:p[1],key:k[0],keyHint:k[1],startedAt:0,hintUsed:false};
     puzzle.cipher=vigenere(puzzle.plain,puzzle.key,false);
     $("stage").innerHTML=
       "<h2>三の型 ヴィジュネル暗号</h2>"+
-      "<p class='hint'>鍵の言葉で文字ごとにずらし方が変わります。鍵の手がかりは「"+puzzle.keyHint+"」（英単語）。鍵を入力するとその場で解読文が見えます。</p>"+
+      "<p class='hint'>鍵の言葉で文字ごとにずらし方が変わります。鍵の手がかりは「"+puzzle.keyHint+"」（英単語・"+puzzle.key.length+"文字）。鍵を入力するとその場で解読文が見えます。</p>"+
       "<div class='tape'><div class='cipher'>"+puzzle.cipher+"</div><div class='plain' id='plainView'></div></div>"+
       "<div class='row'><label for='keyInput'>鍵</label>"+
       "<input type='text' id='keyInput' autocomplete='off' placeholder='鍵の英単語'>"+
-      "<button class='primary' id='submitBtn'>この鍵で解読できた</button><button id='nextBtn'>別の一通</button></div>"+
+      "<button class='primary' id='submitBtn'>この鍵で解読できた</button><button id='nextBtn'>別の一通</button>"+
+      "<button id='hintBtn'>手がかり（鍵の頭文字）</button></div>"+
       "<p class='msg' id='msg' role='status'></p>";
     const ki=$("keyInput");
-    ki.addEventListener("input",()=>{$("plainView").textContent=
+    ki.addEventListener("input",()=>{touch();$("plainView").textContent=
       ki.value.trim()?vigenere(puzzle.cipher,ki.value,true):"";});
     $("nextBtn").onclick=()=>newPuzzle(m);
+    $("hintBtn").onclick=()=>{puzzle.hintUsed=true;$("hintBtn").disabled=true;
+      $("msg").className="msg";$("msg").textContent="手がかり: 鍵は「"+puzzle.key[0]+"」で始まる"+puzzle.key.length+"文字です（自己ベストには数えません）。";};
     $("submitBtn").onclick=()=>{
       const v=ki.value.trim().toUpperCase().replace(/[^A-Z]/g,"");
       if(!v){$("msg").className="msg ng";$("msg").textContent="鍵を入力してください。";return;}
       if(v===puzzle.key){
-        const sec=Math.max(1,Math.round((Date.now()-startedAt)/1000));
+        const sec=elapsedSec();
+        const isNew=record("vigenere",sec,"ヴィジュネル「"+puzzle.plain+"」",{collect:puzzle.plain,hintUsed:puzzle.hintUsed});
         $("msg").className="msg ok";
-        $("msg").textContent="解読成功。鍵は「"+puzzle.key+"」、「"+puzzle.plain+"」（"+puzzle.meaning+"）"+sec+"秒。";
-        record("vigenere",sec,"ヴィジュネル「"+puzzle.plain+"」");$("submitBtn").disabled=true;
+        $("msg").textContent="解読成功。鍵は「"+puzzle.key+"」、「"+puzzle.plain+"」（"+puzzle.meaning+"）"+sec+"秒。"
+          +(isNew?"解読帖に新しい一通を収めました。":"");$("submitBtn").disabled=true;
       }else{attempts++;$("msg").className="msg ng";
         $("msg").textContent="その鍵では読めません。手がかりから別の言葉を考えてみてください（試行"+attempts+"回）。";}
     };
   }
 }
-function playMorse(code){
+function playMorse(code,unitMs){
   puzzle.plays++;
   playTimers.forEach(clearTimeout);playTimers=[];
   const lamp=$("lamp");if(!lamp)return;
@@ -305,7 +339,7 @@ function playMorse(code){
     audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
     if(audioCtx.state==="suspended")audioCtx.resume();
   }catch{audioCtx=null;}
-  const unit=110;let t=0;
+  const unit=unitMs||110;let t=0;
   const beep=(start,dur)=>{
     playTimers.push(setTimeout(()=>{lamp.classList.add("on");
       if(audioCtx){const o=audioCtx.createOscillator(),g=audioCtx.createGain();
