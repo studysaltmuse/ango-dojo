@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4ecd9">
+<meta name="color-scheme" content="light dark">
+<title>暗号道場 — シーザー・モールス・ヴィジュネル解読</title>
+<meta name="description" content="電報テープに届く暗号を解く道場。シーザー暗号のダイヤル、モールス信号の聴き取り、ヴィジュネル暗号の鍵当て。段階解放・今日の暗号・解読記録と位つき。">
+<style>
+:root{
+  --paper:#f4ecd9; --surface:#fbf6e9; --surface2:#efe4c8;
+  --ink:#26302e; --muted:#5c665f; --primary:#175e63; --on-primary:#fbf6e9;
+  --brass:#9a6b1f; --verm:#b23a2a; --outline:#c9b98f;
+  --tape:#fffdf4; --shadow:0 1px 2px rgba(74,58,20,.14),0 10px 28px rgba(74,58,20,.14);
+  --radius:16px;
+}
+@media (prefers-color-scheme:dark){
+  :root{--paper:#1b2220;--surface:#232c29;--surface2:#2b3531;--ink:#ece4cf;--muted:#b3ac97;
+  --primary:#7fc4c2;--on-primary:#12211f;--brass:#d9a94f;--verm:#e08a76;--outline:#46524b;
+  --tape:#2e3833;--shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.4);}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;line-height:1.65}
+.wrap{max-width:960px;margin:0 auto;padding:20px 16px 56px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin:8px 0 18px}
+h1{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;font-size:clamp(28px,5vw,40px);margin:0;letter-spacing:.08em}
+.sub{color:var(--muted);margin:4px 0 0;font-size:14px}
+.stats{display:flex;gap:8px;flex-wrap:wrap}
+.stat{background:var(--surface);border:1px solid var(--outline);border-radius:12px;padding:6px 14px;text-align:center;min-width:84px}
+.stat b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+.stat span{font-size:11px;color:var(--muted)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+button{font:inherit;cursor:pointer;border-radius:12px;min-height:44px;padding:8px 18px;
+  border:1px solid var(--outline);background:var(--surface);color:var(--ink);
+  transition:background-color .15s ease,transform .1s ease;touch-action:manipulation}
+button:hover{border-color:var(--primary)}
+button:active{transform:translateY(1px)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+button[aria-pressed="true"]{background:var(--primary);color:var(--on-primary);border-color:var(--primary);font-weight:700}
+button:disabled{opacity:.45;cursor:not-allowed}
+.primary{background:var(--primary);color:var(--on-primary);border-color:var(--primary);font-weight:700}
+.card{background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px}
+.tape{background:var(--tape);border:1px dashed var(--outline);border-radius:6px;padding:18px 14px;margin:14px 0;
+  font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;text-align:center;position:relative;overflow-wrap:anywhere}
+.tape::before,.tape::after{content:"";position:absolute;left:0;right:0;height:8px;
+  background-image:radial-gradient(circle,var(--paper) 2.6px,transparent 3px);background-size:18px 8px;background-repeat:repeat-x}
+.tape::before{top:-4px}.tape::after{bottom:-4px}
+.cipher{font-size:clamp(19px,4.4vw,30px);letter-spacing:.22em;font-weight:700}
+.plain{font-size:clamp(16px,3.6vw,23px);letter-spacing:.14em;color:var(--primary);min-height:1.6em;margin-top:8px}
+.hint{color:var(--muted);font-size:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+label{font-weight:700;font-size:14px}
+input[type="text"]{font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border-radius:12px;
+  border:1px solid var(--outline);background:var(--tape);color:var(--ink);text-transform:uppercase;letter-spacing:.12em}
+input[type="range"]{flex:1;min-width:180px;min-height:44px;accent-color:var(--primary)}
+.dialnum{font-family:ui-monospace,Menlo,monospace;font-size:22px;font-weight:700;min-width:3.2em;text-align:center;font-variant-numeric:tabular-nums}
+.msg{min-height:1.7em;margin-top:12px;font-weight:700}
+.msg.ok{color:var(--primary)} .msg.ng{color:var(--verm)}
+.lamp{width:26px;height:26px;border-radius:50%;border:2px solid var(--brass);background:var(--surface2);display:inline-block;vertical-align:middle}
+.lamp.on{background:var(--brass);box-shadow:0 0 18px var(--brass)}
+.morsecode{font-family:ui-monospace,Menlo,monospace;font-size:20px;letter-spacing:.3em;min-height:1.6em}
+.grid{display:grid;grid-template-columns:1fr 320px;gap:14px;align-items:start}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+h2{font-size:17px;margin:0 0 8px}
+ul.log{margin:0;padding-left:1.2em;font-size:14px;color:var(--muted)}
+ul.log li{margin:3px 0}
+.rank{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:22px;color:var(--brass);font-weight:700}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(16px);opacity:0;pointer-events:none;
+  background:var(--ink);color:var(--paper);padding:10px 20px;border-radius:999px;transition:opacity .2s ease,transform .2s ease;z-index:9}
+.toast.show{opacity:1;transform:translateX(-50%)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>暗号道場</h1>
+    <p class="sub">電報テープに届く暗号を解く稽古場。シーザー、モールス、ヴィジュネル——三つの型を順に開きます。</p>
+  </div>
+  <div class="stats" aria-label="あなたの記録">
+    <div class="stat"><b id="stRank">見習い</b><span>位</span></div>
+    <div class="stat"><b id="stClears">0</b><span>解読数</span></div>
+    <div class="stat"><b id="stStreak">0日</b><span>今日の暗号・連続</span></div>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="稽古の種類">
+  <button id="tab-caesar" aria-pressed="true">一の型 シーザー</button>
+  <button id="tab-morse" aria-pressed="false">二の型 モールス</button>
+  <button id="tab-vigenere" aria-pressed="false">三の型 ヴィジュネル</button>
+  <button id="tab-daily" aria-pressed="false">今日の暗号</button>
+</nav>
+
+<div class="grid">
+<main class="card" id="stage" aria-live="off"></main>
+<aside class="card">
+  <h2>解読の記録</h2>
+  <p class="hint" id="bestLine">自己ベストはまだありません。</p>
+  <ul class="log" id="logList"><li>まだ解読していません。最初の一通をどうぞ。</li></ul>
+  <h2 style="margin-top:18px">型の開き方</h2>
+  <p class="hint" id="unlockLine"></p>
+</aside>
+</div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+/* ---------- 純粋ロジック（Node検証用に globalThis へ公開） ---------- */
+const PHRASES=[
+["MEET AT DAWN","夜明けに会おう"],["THE EAGLE HAS LANDED","鷲は着陸した"],
+["KNOWLEDGE IS POWER","知は力なり"],["TIME AND TIDE WAIT FOR NO MAN","時は人を待たない"],
+["A JOURNEY OF A THOUSAND MILES","千里の道も一歩から"],["SILENCE IS GOLDEN","沈黙は金"],
+["THE QUICK BROWN FOX","すばやい茶色の狐"],["FORTUNE FAVORS THE BOLD","運命は勇者を好む"],
+["PRACTICE MAKES PERFECT","習うより慣れよ"],["BETTER LATE THAN NEVER","遅くてもやらないよりまし"],
+["LOOK BEFORE YOU LEAP","跳ぶ前に見よ"],["ACTIONS SPEAK LOUDER","行動は言葉より雄弁"],
+["THE EARLY BIRD CATCHES THE WORM","早起きの鳥は虫を捕る"],["HASTE MAKES WASTE","急がば回れ"],
+["WHERE THERE IS A WILL","意志あるところに道あり"],["TWO HEADS ARE BETTER THAN ONE","三人寄れば文殊の知恵"],
+["A FRIEND IN NEED IS A FRIEND INDEED","まさかの友こそ真の友"],["DO NOT COUNT YOUR CHICKENS","取らぬ狸の皮算用"],
+["THE PEN IS MIGHTIER THAN THE SWORD","ペンは剣より強し"],["STILL WATERS RUN DEEP","静かな水は深く流れる"],
+["EVERY CLOUD HAS A SILVER LINING","どんな雲にも銀の裏地"],["CURIOSITY KILLED THE CAT","好奇心は身を滅ぼす"],
+["A STITCH IN TIME SAVES NINE","今日の一針、明日の九針"],["HONESTY IS THE BEST POLICY","正直は最善の策"]];
+const MORSE_WORDS=["SAKURA","TOKYO","SIGNAL","HARBOUR","LANTERN","COMPASS","VOYAGE","THUNDER","MEADOW","CASTLE","RIVER","ORBIT","TEMPLE","WINTER","SUMMER","AUTUMN","SPRING","LETTER","SECRET","BRIDGE","ISLAND","FOREST","DESERT","OCEAN","MOUNTAIN","VALLEY","GARDEN","MARKET","STATION","LIBRARY"];
+const MORSE={A:".-",B:"-...",C:"-.-.",D:"-..",E:".",F:"..-.",G:"--.",H:"....",I:"..",J:".---",K:"-.-",L:".-..",M:"--",N:"-.",O:"---",P:".--.",Q:"--.-",R:".-.",S:"...",T:"-",U:"..-",V:"...-",W:".--",X:"-..-",Y:"-.--",Z:"--..","0":"-----","1":".----","2":"..---","3":"...--","4":"....-","5":".....","6":"-....","7":"--...","8":"---..","9":"----."};
+const KEYS=[["MOON","夜空に浮かぶもの"],["RIVER","山から海へ流れるもの"],["OCEAN","広くて深い水"],["FOREST","木々の集まる場所"],["WINTER","雪の季節"],["CASTLE","石垣の上に建つもの"],["LANTERN","明かりをともす道具"],["COMPASS","方角を示す道具"]];
+const RANKS=[[0,"見習い"],[3,"解読手"],[8,"暗号士"],[15,"暗号師範"],[25,"暗号名人"],[40,"暗号宗家"]];
+function shiftChar(c,n){const A=c>="a"&&c<="z"?97:65;return String.fromCharCode((c.charCodeAt(0)-A+n%26+26)%26+A);}
+function caesar(text,n){return text.replace(/[A-Za-z]/g,c=>shiftChar(c,n));}
+function vigenere(text,key,decode){
+  const k=key.toUpperCase().replace(/[^A-Z]/g,"");if(!k)return text;let i=0;
+  return text.replace(/[A-Za-z]/g,c=>{const s=k.charCodeAt(i++%k.length)-65;return shiftChar(c,decode?-s:s);});
+}
+function morseEncode(word){return word.toUpperCase().split("").map(c=>MORSE[c]||"").filter(Boolean).join(" ");}
+function seedRand(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
+function dateSeed(d){return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();}
+function dailyPuzzle(d){const r=seedRand(dateSeed(d));const p=PHRASES[Math.floor(r()*PHRASES.length)];
+  return{plain:p[0],meaning:p[1],shift:1+Math.floor(r()*25)};}
+function rankOf(clears){let r=RANKS[0][1];for(const[t,name]of RANKS)if(clears>=t)r=name;return r;}
+function streakOf(days,todayKey){
+  const set=new Set(days);let n=0;const d=new Date(todayKey+"T12:00:00");
+  if(!set.has(todayKey))d.setDate(d.getDate()-1);
+  for(;;){const k=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+    if(!set.has(k))break;n++;d.setDate(d.getDate()-1);}
+  return n;
+}
+globalThis.AngoDojo={PHRASES,MORSE_WORDS,KEYS,caesar,vigenere,morseEncode,dailyPuzzle,rankOf,streakOf,dateSeed};
+
+/* ---------- ここから画面 ---------- */
+if(typeof document!=="undefined"){
+const KEY="ango-dojo-v1";
+const $=id=>document.getElementById(id);
+const todayKey=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
+function fresh(){return{clears:{caesar:0,morse:0,vigenere:0},best:{},dailyDays:[],log:[]};}
+function load(){
+  try{const raw=localStorage.getItem(KEY);if(!raw)return fresh();const d=JSON.parse(raw);
+    if(!d||typeof d!=="object"||!d.clears||typeof d.clears!=="object"||!Array.isArray(d.dailyDays)||!Array.isArray(d.log))return fresh();
+    const f=fresh();
+    for(const m of["caesar","morse","vigenere"])f.clears[m]=Number.isFinite(d.clears[m])?Math.max(0,d.clears[m]|0):0;
+    if(d.best&&typeof d.best==="object")for(const m of["caesar","morse","vigenere","daily"])
+      if(Number.isFinite(d.best[m])&&d.best[m]>0)f.best[m]=d.best[m];
+    f.dailyDays=d.dailyDays.filter(x=>typeof x==="string").slice(-400);
+    f.log=d.log.filter(x=>x&&typeof x.text==="string").slice(0,12);
+    return f;
+  }catch{return fresh();}
+}
+let state=load();
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state));return true;}
+  catch{toast("保存できませんでした（容量不足かもしれません）");return false;}}
+let toastTimer=0;
+function toast(t){const el=$("toast");el.textContent=t;el.classList.add("show");
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2600);}
+const totalClears=()=>state.clears.caesar+state.clears.morse+state.clears.vigenere;
+const unlocked=m=>m==="caesar"||m==="daily"||(m==="morse"&&state.clears.caesar>=3)||(m==="vigenere"&&state.clears.morse>=3);
+function renderStats(){
+  $("stRank").textContent=rankOf(totalClears());
+  $("stClears").textContent=totalClears();
+  $("stStreak").textContent=streakOf(state.dailyDays,todayKey())+"日";
+  const names={caesar:"シーザー",morse:"モールス",vigenere:"ヴィジュネル",daily:"今日の暗号"};
+  const parts=Object.keys(names).filter(m=>state.best[m]).map(m=>names[m]+" "+state.best[m]+"秒");
+  $("bestLine").textContent=parts.length?"自己ベスト: "+parts.join("／"):"自己ベストはまだありません。";
+  $("logList").innerHTML=state.log.length?state.log.map(l=>"<li>"+escapeHtml(l.text)+"</li>").join("")
+    :"<li>まだ解読していません。最初の一通をどうぞ。</li>";
+  $("unlockLine").textContent="二の型モールスはシーザーを3回、三の型ヴィジュネルはモールスを3回解くと開きます。"
+    +"いま: シーザー"+state.clears.caesar+"回・モールス"+state.clears.morse+"回・ヴィジュネル"+state.clears.vigenere+"回。";
+  for(const m of["caesar","morse","vigenere","daily"]){
+    const b=$("tab-"+m);b.disabled=!unlocked(m);
+    b.title=unlocked(m)?"":(m==="morse"?"シーザーを3回解くと開きます":"モールスを3回解くと開きます");
+  }
+}
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function record(mode,seconds,label){
+  if(mode!=="daily")state.clears[mode]++;
+  if(!state.best[mode]||seconds<state.best[mode])state.best[mode]=seconds;
+  state.log.unshift({text:todayKey()+" "+label+"（"+seconds+"秒）"});
+  state.log=state.log.slice(0,12);save();renderStats();
+}
+let mode="caesar",puzzle=null,startedAt=0,attempts=0,audioCtx=null,playTimers=[];
+function newPuzzle(m){
+  mode=m;attempts=0;startedAt=Date.now();
+  playTimers.forEach(clearTimeout);playTimers=[];
+  for(const x of["caesar","morse","vigenere","daily"])$("tab-"+x).setAttribute("aria-pressed",String(x===m));
+  if(m==="caesar"||m==="daily"){
+    if(m==="daily"){const d=dailyPuzzle(new Date());puzzle={...d,daily:true};}
+    else{const p=PHRASES[Math.floor(Math.random()*PHRASES.length)];
+      puzzle={plain:p[0],meaning:p[1],shift:1+Math.floor(Math.random()*25)};}
+    puzzle.cipher=caesar(puzzle.plain,puzzle.shift);
+    const doneToday=m==="daily"&&state.dailyDays.includes(todayKey());
+    $("stage").innerHTML=
+      "<h2>"+(m==="daily"?"今日の暗号（"+todayKey()+"）":"一の型 シーザー暗号")+"</h2>"+
+      "<p class='hint'>文字が一定数ずらされています。ダイヤルを回して、読める文にしてください。"+
+      (doneToday?"今日分は記録済みです。これは練習として解けます。":"")+"</p>"+
+      "<div class='tape'><div class='cipher'>"+puzzle.cipher+"</div><div class='plain' id='plainView'></div></div>"+
+      "<div class='row'><label for='dial'>戻す数</label>"+
+      "<input type='range' id='dial' min='0' max='25' step='1' value='0' aria-label='戻す数'>"+
+      "<span class='dialnum' id='dialNum'>0</span></div>"+
+      "<div class='row'><button class='primary' id='submitBtn'>これで解読できた</button>"+
+      "<button id='nextBtn'>別の一通</button></div>"+
+      "<p class='msg' id='msg' role='status'></p>";
+    const dial=$("dial");
+    const update=()=>{$("dialNum").textContent=dial.value;
+      $("plainView").textContent=caesar(puzzle.cipher,-Number(dial.value));};
+    dial.addEventListener("input",update);update();
+    $("nextBtn").onclick=()=>newPuzzle(m);
+    $("submitBtn").onclick=()=>{
+      if(Number(dial.value)===puzzle.shift){
+        const sec=Math.max(1,Math.round((Date.now()-startedAt)/1000));
+        $("msg").className="msg ok";
+        $("msg").textContent="解読成功。「"+puzzle.plain+"」（"+puzzle.meaning+"）"+sec+"秒・試行"+(attempts+1)+"回目。";
+        if(m==="daily"&&!state.dailyDays.includes(todayKey()))state.dailyDays.push(todayKey());
+        record(m,sec,(m==="daily"?"今日の暗号":"シーザー")+"「"+puzzle.plain+"」");
+        $("submitBtn").disabled=true;
+      }else{attempts++;$("msg").className="msg ng";
+        $("msg").textContent="まだ読めていません。ダイヤルをもう少し回してみてください（試行"+attempts+"回）。";}
+    };
+  }
+  else if(m==="morse"){
+    const word=MORSE_WORDS[Math.floor(Math.random()*MORSE_WORDS.length)];
+    puzzle={word,code:morseEncode(word),plays:0,showCode:false};
+    $("stage").innerHTML=
+      "<h2>二の型 モールス聴き取り</h2>"+
+      "<p class='hint'>信号を聞いて（ランプの点滅でも分かります）、英単語を当ててください。短い音が「・」、長い音が「−」です。</p>"+
+      "<div class='tape'><span class='lamp' id='lamp' aria-hidden='true'></span>"+
+      "<div class='morsecode' id='codeView'>信号はまだ流れていません</div></div>"+
+      "<div class='row'><button class='primary' id='playBtn'>信号を流す</button>"+
+      "<button id='codeBtn'>符号を見る（手がかり）</button></div>"+
+      "<div class='row'><label for='answer'>答え</label>"+
+      "<input type='text' id='answer' autocomplete='off' placeholder='例 SAKURA'>"+
+      "<button class='primary' id='submitBtn'>答える</button><button id='nextBtn'>別の一通</button></div>"+
+      "<p class='msg' id='msg' role='status'></p>";
+    $("nextBtn").onclick=()=>newPuzzle(m);
+    $("codeBtn").onclick=()=>{puzzle.showCode=true;$("codeView").textContent=puzzle.code;};
+    $("playBtn").onclick=()=>playMorse(puzzle.code);
+    const submit=()=>{
+      const v=$("answer").value.trim().toUpperCase();
+      if(!v){$("msg").className="msg ng";$("msg").textContent="答えを入力してください。";return;}
+      if(v===puzzle.word){
+        const sec=Math.max(1,Math.round((Date.now()-startedAt)/1000));
+        $("msg").className="msg ok";
+        $("msg").textContent="解読成功。「"+puzzle.word+"」"+sec+"秒・再生"+puzzle.plays+"回"+(puzzle.showCode?"・符号の手がかり使用":"")+"。";
+        record("morse",sec,"モールス「"+puzzle.word+"」");$("submitBtn").disabled=true;
+      }else{attempts++;$("msg").className="msg ng";
+        $("msg").textContent="違います。もう一度信号を聞いてみてください（試行"+attempts+"回）。";}
+    };
+    $("submitBtn").onclick=submit;
+    $("answer").addEventListener("keydown",e=>{if(e.key==="Enter")submit();});
+  }
+  else{
+    const p=PHRASES[Math.floor(Math.random()*PHRASES.length)];
+    const k=KEYS[Math.floor(Math.random()*KEYS.length)];
+    puzzle={plain:p[0],meaning:p[1],key:k[0],keyHint:k[1]};
+    puzzle.cipher=vigenere(puzzle.plain,puzzle.key,false);
+    $("stage").innerHTML=
+      "<h2>三の型 ヴィジュネル暗号</h2>"+
+      "<p class='hint'>鍵の言葉で文字ごとにずらし方が変わります。鍵の手がかりは「"+puzzle.keyHint+"」（英単語）。鍵を入力するとその場で解読文が見えます。</p>"+
+      "<div class='tape'><div class='cipher'>"+puzzle.cipher+"</div><div class='plain' id='plainView'></div></div>"+
+      "<div class='row'><label for='keyInput'>鍵</label>"+
+      "<input type='text' id='keyInput' autocomplete='off' placeholder='鍵の英単語'>"+
+      "<button class='primary' id='submitBtn'>この鍵で解読できた</button><button id='nextBtn'>別の一通</button></div>"+
+      "<p class='msg' id='msg' role='status'></p>";
+    const ki=$("keyInput");
+    ki.addEventListener("input",()=>{$("plainView").textContent=
+      ki.value.trim()?vigenere(puzzle.cipher,ki.value,true):"";});
+    $("nextBtn").onclick=()=>newPuzzle(m);
+    $("submitBtn").onclick=()=>{
+      const v=ki.value.trim().toUpperCase().replace(/[^A-Z]/g,"");
+      if(!v){$("msg").className="msg ng";$("msg").textContent="鍵を入力してください。";return;}
+      if(v===puzzle.key){
+        const sec=Math.max(1,Math.round((Date.now()-startedAt)/1000));
+        $("msg").className="msg ok";
+        $("msg").textContent="解読成功。鍵は「"+puzzle.key+"」、「"+puzzle.plain+"」（"+puzzle.meaning+"）"+sec+"秒。";
+        record("vigenere",sec,"ヴィジュネル「"+puzzle.plain+"」");$("submitBtn").disabled=true;
+      }else{attempts++;$("msg").className="msg ng";
+        $("msg").textContent="その鍵では読めません。手がかりから別の言葉を考えてみてください（試行"+attempts+"回）。";}
+    };
+  }
+}
+function playMorse(code){
+  puzzle.plays++;
+  playTimers.forEach(clearTimeout);playTimers=[];
+  const lamp=$("lamp");if(!lamp)return;
+  try{
+    audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state==="suspended")audioCtx.resume();
+  }catch{audioCtx=null;}
+  const unit=110;let t=0;
+  const beep=(start,dur)=>{
+    playTimers.push(setTimeout(()=>{lamp.classList.add("on");
+      if(audioCtx){const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+        o.frequency.value=660;o.connect(g);g.connect(audioCtx.destination);
+        const now=audioCtx.currentTime;g.gain.setValueAtTime(.0001,now);
+        g.gain.exponentialRampToValueAtTime(.18,now+.012);
+        g.gain.exponentialRampToValueAtTime(.0001,now+dur/1000);
+        o.start(now);o.stop(now+dur/1000+.05);}
+    },start));
+    playTimers.push(setTimeout(()=>lamp.classList.remove("on"),start+dur));
+  };
+  for(const ch of code){
+    if(ch==="."){beep(t,unit);t+=unit*2;}
+    else if(ch==="-"){beep(t,unit*3);t+=unit*4;}
+    else t+=unit*2;
+  }
+  $("codeView").textContent=puzzle.showCode?puzzle.code:"信号を流しています…";
+  playTimers.push(setTimeout(()=>{const cv=$("codeView");
+    if(cv&&!puzzle.showCode)cv.textContent="信号は終わりました。もう一度流せます。";},t+150));
+}
+for(const m of["caesar","morse","vigenere","daily"])
+  $("tab-"+m).addEventListener("click",()=>{if(unlocked(m))newPuzzle(m);});
+renderStats();
+newPuzzle("caesar");
+}
+</script>
+</body>
+</html>
