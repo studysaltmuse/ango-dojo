@@ -67,6 +67,14 @@ h2{font-size:17px;margin:0 0 8px}
 ul.log{margin:0;padding-left:1.2em;font-size:14px;color:var(--muted)}
 ul.log li{margin:3px 0}
 .rank{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:22px;color:var(--brass);font-weight:700}
+.skip{position:absolute;left:12px;top:-60px;background:var(--primary);color:var(--on-primary);padding:12px 18px;border-radius:0 0 12px 12px;z-index:20;min-height:48px}
+.skip:focus{top:0}
+footer{margin-top:18px}
+footer a{display:inline-flex;align-items:center;min-height:48px;color:var(--primary);font-weight:700}
+.morsechart{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;margin-top:12px}
+.morsechart button{padding:6px 4px;font-family:ui-monospace,Menlo,monospace;line-height:1.35}
+.morsechart b{display:block;font-size:17px}
+.morsechart span{color:var(--muted);letter-spacing:.18em}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(16px);opacity:0;pointer-events:none;
   background:var(--ink);color:var(--paper);padding:10px 20px;border-radius:999px;transition:opacity .2s ease,transform .2s ease;z-index:9}
 .toast.show{opacity:1;transform:translateX(-50%)}
@@ -74,6 +82,7 @@ ul.log li{margin:3px 0}
 </style>
 </head>
 <body>
+<a class="skip" href="#stage">稽古へ進む</a>
 <div class="wrap">
 <header>
   <div>
@@ -102,11 +111,14 @@ ul.log li{margin:3px 0}
   <ul class="log" id="logList"><li>まだ解読していません。最初の一通をどうぞ。</li></ul>
   <h2 style="margin-top:18px">型の開き方</h2>
   <p class="hint" id="unlockLine"></p>
+  <h2 style="margin-top:18px">モールスの弱い文字</h2>
+  <p class="hint" id="weakLine">まだありません。聴き間違えた文字がここに集まり、出題がそちらへ寄ります。</p>
   <h2 style="margin-top:18px">解読帖</h2>
   <p class="hint" id="collectLine"></p>
   <ul class="log" id="collectList"></ul>
 </aside>
 </div>
+<footer><a href="https://studysaltmuse.github.io/">← Museの工房へ戻る</a></footer>
 </div>
 <div class="toast" id="toast" role="status"></div>
 
@@ -149,14 +161,39 @@ function streakOf(days,todayKey){
     if(!set.has(k))break;n++;d.setDate(d.getDate()-1);}
   return n;
 }
-globalThis.AngoDojo={PHRASES,MORSE_WORDS,KEYS,caesar,vigenere,morseEncode,dailyPuzzle,rankOf,streakOf,dateSeed};
+function weakLetters(miss,limit){
+  if(!miss||typeof miss!=="object")return[];
+  return Object.keys(miss).filter(k=>/^[A-Z0-9]$/.test(k)&&Number.isFinite(miss[k])&&miss[k]>0)
+    .sort((a,b)=>miss[b]-miss[a]||a.localeCompare(b)).slice(0,limit||6)
+    .map(k=>({letter:k,count:Math.min(999,miss[k]|0)}));
+}
+function morseWordWeight(word,miss){
+  let w=1;const seen=new Set();
+  for(const c of word){if(seen.has(c))continue;seen.add(c);
+    const n=miss&&Number.isFinite(miss[c])?Math.max(0,miss[c]|0):0;w+=Math.min(6,n)*2;}
+  return w;
+}
+function pickMorseWord(words,miss,rand,avoid){
+  const pool=words.filter(w=>w!==avoid);const list=pool.length?pool:words;
+  const weights=list.map(w=>morseWordWeight(w,miss));
+  let total=weights.reduce((a,b)=>a+b,0),r=(rand||Math.random)()*total;
+  for(let i=0;i<list.length;i++){r-=weights[i];if(r<0)return list[i];}
+  return list[list.length-1];
+}
+function sanitizeMiss(d){
+  const out={};if(!d||typeof d!=="object")return out;
+  for(const k of Object.keys(d))if(/^[A-Z0-9]$/.test(k)&&Number.isFinite(d[k])&&d[k]>0)
+    out[k]=Math.min(999,Math.max(1,d[k]|0));
+  return out;
+}
+globalThis.AngoDojo={PHRASES,MORSE_WORDS,KEYS,MORSE,caesar,vigenere,morseEncode,dailyPuzzle,rankOf,streakOf,dateSeed,weakLetters,morseWordWeight,pickMorseWord,sanitizeMiss};
 
 /* ---------- ここから画面 ---------- */
 if(typeof document!=="undefined"){
 const KEY="ango-dojo-v1";
 const $=id=>document.getElementById(id);
 const todayKey=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
-function fresh(){return{clears:{caesar:0,morse:0,vigenere:0},best:{},dailyDays:[],log:[],collected:[]};}
+function fresh(){return{clears:{caesar:0,morse:0,vigenere:0},best:{},dailyDays:[],log:[],collected:[],morseMiss:{}};}
 function load(){
   try{const raw=localStorage.getItem(KEY);if(!raw)return fresh();const d=JSON.parse(raw);
     if(!d||typeof d!=="object"||!d.clears||typeof d.clears!=="object"||!Array.isArray(d.dailyDays)||!Array.isArray(d.log))return fresh();
@@ -168,6 +205,7 @@ function load(){
     f.log=d.log.filter(x=>x&&typeof x.text==="string").map(x=>({text:x.text.slice(0,120)})).slice(0,12);
     const plains=new Set(PHRASES.map(x=>x[0]));
     f.collected=Array.isArray(d.collected)?[...new Set(d.collected.filter(x=>plains.has(x)))]:[];
+    f.morseMiss=sanitizeMiss(d.morseMiss);
     return f;
   }catch{return fresh();}
 }
@@ -193,6 +231,10 @@ function renderStats(){
   $("collectList").innerHTML=state.collected.length
     ?state.collected.map(x=>"<li>"+escapeHtml(x)+"（"+escapeHtml(meanings[x]||"")+"）</li>").join("")
     :"<li>まだ白紙です。最初の一通を解いて収めましょう。</li>";
+  const weak=weakLetters(state.morseMiss,6);
+  $("weakLine").textContent=weak.length
+    ?weak.map(x=>x.letter+"（"+MORSE[x.letter]+"）×"+x.count).join("、")+"。この文字を含む単語が出やすくなっています。"
+    :"まだありません。聴き間違えた文字がここに集まり、出題がそちらへ寄ります。";
   $("unlockLine").textContent="二の型モールスはシーザーを3回、三の型ヴィジュネルはモールスを3回解くと開きます。"
     +"いま: シーザー"+state.clears.caesar+"回・モールス"+state.clears.morse+"回・ヴィジュネル"+state.clears.vigenere+"回。";
   for(const m of["caesar","morse","vigenere","daily"]){
@@ -253,13 +295,13 @@ function newPuzzle(m){
         $("msg").className="msg ok";
         $("msg").textContent="解読成功。「"+puzzle.plain+"」（"+puzzle.meaning+"）"+sec+"秒・試行"+(attempts+1)+"回目。"
           +(isNew?"解読帖に新しい一通を収めました。":"")+(practice?"今日分は記録済みのため練習扱いです。":"");
-        $("submitBtn").disabled=true;
+        $("submitBtn").disabled=true;dial.disabled=true;$("hintBtn").disabled=true;
       }else{attempts++;$("msg").className="msg ng";
         $("msg").textContent="まだ読めていません。ダイヤルをもう少し回してみてください（試行"+attempts+"回）。";}
     };
   }
   else if(m==="morse"){
-    const word=pick(MORSE_WORDS,x=>x);
+    const word=pickMorseWord(MORSE_WORDS,state.morseMiss,Math.random,lastPick);lastPick=word;
     puzzle={word,code:morseEncode(word),plays:0,showCode:false,hintStep:0,startedAt:0,hintUsed:false};
     $("stage").innerHTML=
       "<h2>二の型 モールス聴き取り</h2>"+
@@ -269,11 +311,21 @@ function newPuzzle(m){
       "<div class='row'><button class='primary' id='playBtn'>信号を流す</button>"+
       "<button id='slowBtn'>ゆっくり流す</button>"+
       "<button id='codeBtn'>手がかり</button></div>"+
+      "<div class='row'><button id='chartBtn' aria-expanded='false' aria-controls='morseChart'>符号帖を開く</button>"+
+      "<span class='hint'>文字を押すとその符号だけ鳴ります。帖を見ても自己ベストは消えません。</span></div>"+
+      "<div class='morsechart' id='morseChart' hidden>"+
+      Object.keys(MORSE).map(c=>"<button type='button' data-letter='"+c+"' aria-label='"+c+" の符号 "+MORSE[c]+" を聞く'><b>"+c+"</b><span>"+MORSE[c]+"</span></button>").join("")+
+      "</div>"+
       "<div class='row'><label for='answer'>答え</label>"+
       "<input type='text' id='answer' autocomplete='off' placeholder='例 SAKURA'>"+
       "<button class='primary' id='submitBtn'>答える</button><button id='nextBtn'>別の一通</button></div>"+
       "<p class='msg' id='msg' role='status'></p>";
     $("nextBtn").onclick=()=>newPuzzle(m);
+    $("chartBtn").onclick=()=>{const ch=$("morseChart");ch.hidden=!ch.hidden;
+      $("chartBtn").setAttribute("aria-expanded",String(!ch.hidden));
+      $("chartBtn").textContent=ch.hidden?"符号帖を開く":"符号帖を閉じる";};
+    $("morseChart").addEventListener("click",e=>{const b=e.target.closest("button[data-letter]");
+      if(b)playMorse(MORSE[b.dataset.letter],110,true);});
     $("codeBtn").onclick=()=>{puzzle.hintUsed=true;puzzle.hintStep++;
       if(puzzle.hintStep===1){$("msg").className="msg";
         $("msg").textContent="手がかり: 最初の文字は「"+puzzle.word[0]+"」です。もう一度押すと符号全体が見えます（自己ベストには数えません）。";}
@@ -285,13 +337,19 @@ function newPuzzle(m){
       const v=$("answer").value.trim().toUpperCase();
       if(!v){$("msg").className="msg ng";$("msg").textContent="答えを入力してください。";return;}
       if(v===puzzle.word){
+        for(const c of new Set(puzzle.word))if(state.morseMiss[c]>0){
+          state.morseMiss[c]--;if(!state.morseMiss[c])delete state.morseMiss[c];}
         const sec=elapsedSec();
         record("morse",sec,"モールス「"+puzzle.word+"」",{hintUsed:puzzle.hintUsed});
         $("msg").className="msg ok";
         $("msg").textContent="解読成功。「"+puzzle.word+"」"+sec+"秒・再生"+puzzle.plays+"回"+(puzzle.hintUsed?"・手がかり使用":"")+"。";
-        $("submitBtn").disabled=true;
+        $("submitBtn").disabled=true;$("answer").disabled=true;$("playBtn").disabled=true;
+        $("slowBtn").disabled=true;$("codeBtn").disabled=true;
       }else{attempts++;$("msg").className="msg ng";
-        let hit=0;for(let i=0;i<Math.min(v.length,puzzle.word.length);i++)if(v[i]===puzzle.word[i])hit++;
+        let hit=0;const missed=new Set();
+        for(let i=0;i<puzzle.word.length;i++){if(v[i]===puzzle.word[i])hit++;else missed.add(puzzle.word[i]);}
+        for(const c of missed)state.morseMiss[c]=Math.min(999,(state.morseMiss[c]||0)+1);
+        save();renderStats();
         $("msg").textContent="違います。位置まで合っている文字は "+hit+" / "+puzzle.word.length+" 文字です。もう一度信号を聞いてみてください（試行"+attempts+"回）。";}
     };
     $("submitBtn").onclick=submit;
@@ -325,14 +383,14 @@ function newPuzzle(m){
         const isNew=record("vigenere",sec,"ヴィジュネル「"+puzzle.plain+"」",{collect:puzzle.plain,hintUsed:puzzle.hintUsed});
         $("msg").className="msg ok";
         $("msg").textContent="解読成功。鍵は「"+puzzle.key+"」、「"+puzzle.plain+"」（"+puzzle.meaning+"）"+sec+"秒。"
-          +(isNew?"解読帖に新しい一通を収めました。":"");$("submitBtn").disabled=true;
+          +(isNew?"解読帖に新しい一通を収めました。":"");$("submitBtn").disabled=true;ki.disabled=true;$("hintBtn").disabled=true;
       }else{attempts++;$("msg").className="msg ng";
         $("msg").textContent="その鍵では読めません。手がかりから別の言葉を考えてみてください（試行"+attempts+"回）。";}
     };
   }
 }
-function playMorse(code,unitMs){
-  puzzle.plays++;
+function playMorse(code,unitMs,chartOnly){
+  if(!chartOnly)puzzle.plays++;
   playTimers.forEach(clearTimeout);playTimers=[];
   const lamp=$("lamp");if(!lamp)return;
   try{
@@ -356,9 +414,9 @@ function playMorse(code,unitMs){
     else if(ch==="-"){beep(t,unit*3);t+=unit*4;}
     else t+=unit*2;
   }
-  $("codeView").textContent=puzzle.showCode?puzzle.code:"信号を流しています…";
-  playTimers.push(setTimeout(()=>{const cv=$("codeView");
-    if(cv&&!puzzle.showCode)cv.textContent="信号は終わりました。もう一度流せます。";},t+150));
+  if(!chartOnly){$("codeView").textContent=puzzle.showCode?puzzle.code:"信号を流しています…";
+    playTimers.push(setTimeout(()=>{const cv=$("codeView");
+      if(cv&&!puzzle.showCode)cv.textContent="信号は終わりました。もう一度流せます。";},t+150));}
 }
 for(const m of["caesar","morse","vigenere","daily"])
   $("tab-"+m).addEventListener("click",()=>{if(unlocked(m))newPuzzle(m);});
